@@ -69,4 +69,4 @@ Claude was used for coding assistance.
 
 ## Licence
 
-Code: MIT (see `LICENSE`). The files in `public/` are derived from the sources above and remain under their licences.
+Code: MIT (see `LICENSE`).
