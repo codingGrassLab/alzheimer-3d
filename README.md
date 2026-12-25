@@ -2,6 +2,8 @@
 
 An interactive 3D page that travels through four scales of the human brain and shows, at each one, what differs between a healthy state and Alzheimer's disease. Every sentence on the page follows a source that is linked beside it.
 
+**Open the page:** https://codinggrasslab.github.io/alzheimer-3d/
+
 ![The six main views: whole brain, hippocampal tissue, the cell body in both states, the transport track, and the membrane where beta-amyloid is made](docs/overview.jpg)
 
 ## The four scales
@@ -23,7 +25,7 @@ npm run dev      # development server
 npm run build    # static site in dist/
 ```
 
-Requires Node.js 20 or later and a browser with WebGL 2.
+Requires Node.js 20.19 or later (22.12 or later on version 22) and a browser with WebGL 2.
 
 ## Data
 
