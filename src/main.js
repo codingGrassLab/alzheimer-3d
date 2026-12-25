@@ -7,7 +7,7 @@ import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { buildInside, buildAxon, buildDendrite, buildTerminal, NUCLEUS } from "./inside.js";
-import { PARTS, MOL, words, NIA, FACT } from "./parts.js";
+import { PARTS, MOL, STAGES, words, NIA, FACT } from "./parts.js";
 import { unpackMolecules, buildMolecules } from "./molecules.js";
 import { S as SHARED } from "./shared.js";
 import { buildBrain } from "./brain.js";
@@ -103,8 +103,9 @@ function unpack(meta, buf) {
   g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("aPhase", new THREE.BufferAttribute(ph, 1)); g.setAttribute("normal", new THREE.BufferAttribute(nor, 4, true));
   g.setIndex(new THREE.BufferAttribute(new Uint32Array(buf, n * 12, meta.triangles * 3), 1)); return { geo: g, pos, ph, thick };
 }
+function unpackBrain() { const { geo, thick } = unpack(brainMeta, brainBuf); geo.setAttribute("aOnset", new THREE.BufferAttribute(thick.map((v) => v * 2.5), 1)); return geo; } // when tau reaches each point, in stages
 // ---------- the whole brain comes first and can be turned at once; everything inside it is made ready behind it
-const AT = V(...meta2.at), brain = buildBrain(unpack(brainMeta, brainBuf).geo, brainMeta); scene.add(brain.group); // the two neurons lie in its hippocampus
+const AT = V(...meta2.at), brain = buildBrain(unpackBrain(), brainMeta); scene.add(brain.group); // the two neurons lie in its hippocampus
 // ---------- drifting specks, for depth
 {
   const n = 420, p = new Float32Array(n * 3), s = new Float32Array(n);
@@ -139,7 +140,7 @@ function layout(jump) {
 }
 let sick = true;
 const INTRO = {
-  brain: [["A healthy brain", "The hippocampus lies deep inside and is needed for forming memories. Go in to see its nerve cells.", FACT], ["Alzheimer’s disease", "The damage appears to begin deep inside, in and around the hippocampus. Go in to see what happens there.", FACT]],
+  brain: [["A healthy brain", "The hippocampus lies deep inside and is needed for forming memories. Go in to see its nerve cells.", FACT], ["Alzheimer’s disease", "The damage appears to begin deep inside, in and around the hippocampus. Go in to see it, or move the slider to follow tau as it spreads.", FACT]],
   outside: [["Inside a healthy brain", "This is the hippocampus. A signal runs along one nerve cell and passes to the next. Choose a part to see what it does.", null], ["Inside the brain", "Plaques gather in the spaces between neurons, tangles form inside them, and connections are lost. Choose a part to see more.", NIA]] };
 /** What depends on how far in the camera is: the brain fades and the cells come out of the haze. */
 function depth() {
@@ -149,13 +150,18 @@ function depth() {
   veil.material.uniforms.uVeil.value = ss(k, 0.2, 0.62); veil.visible = k > 0.2; root.visible = k < 0.62; scene.userData.specks.visible = k < 0.2;
 }
 const breathe = () => new Promise((r) => setTimeout(r, 20)); // lets the brain move between two heavy steps
-function sayBrain() { const [name, text, src] = INTRO.brain[+sick]; $("name").textContent = name; $("text").textContent = text; $("src").href = src.url; $("src").textContent = `Source: ${src.name}`; }
+// ---------- the slider: how far tau has spread in the brain
+let staged = false; const stageEl = $("stage"), brainWords = () => sick && staged ? STAGES[stageEl.value - 1] : INTRO.brain[+sick];
+function showStage() { stageEl.setAttribute("aria-valuetext", STAGES[stageEl.value - 1][0]); stageEl.style.setProperty("--at", `${(stageEl.value - 1) * 20}%`); }
+function moveStage(dt) { const u = brain.U.uStage, d = stageEl.value - u.value; u.value = REDUCED || Math.abs(d) < 0.004 ? +stageEl.value : u.value + d * (1 - Math.exp(-dt * 0.0032)); }
+stageEl.addEventListener("input", () => { staged = true; showStage(); if (live) select(null); else sayBrain(); }); stageEl.value = 2; showStage();
+function sayBrain() { const [name, text, src] = brainWords(); $("stages").hidden = !sick; $("name").textContent = name; $("text").textContent = text; $("src").href = src.url; $("src").textContent = `Source: ${src.name}`; }
 $("dive").addEventListener("click", () => { if (!live) { asked = true; $("dive").textContent = "One moment…"; } });
 $("state").addEventListener("click", (e) => { const b = e.target.closest("button"); if (live || !b) return; sick = b.dataset.ad === "1"; U.uAD.value = +sick; for (const q of $("state").children) q.setAttribute("aria-pressed", String(q === b)); sayBrain(); });
 addEventListener("resize", () => { if (!live) layout(true); });
 $("dive").textContent = "Go into the brain"; U.uAD.value = 1; sayBrain(); layout(true);
-let shown = 0;
-requestAnimationFrame(function early(now) { if (live) return; U.uTime.value = now / 1000; controls.update(); depth(); composer.render(); if (++shown === 2) { $("loader").classList.add("done"); window.__brain = true; } requestAnimationFrame(early); });
+let shown = 0, early0 = performance.now();
+requestAnimationFrame(function early(now) { if (live) return; U.uTime.value = now / 1000; moveStage(Math.max(0, now - early0)); early0 = now; controls.update(); depth(); composer.render(); if (++shown === 2) { $("loader").classList.add("done"); window.__brain = true; } requestAnimationFrame(early); });
 await breathe();
 const [buf, buf2, fibrils, nearMeta, nearBuf, molMeta, molBuf] = await Promise.all(["neuron.bin", "neuron2.bin", "fibrils.json", "neighbours.json", "neighbours.bin", "molecules.json", "molecules.bin"].map(get)), ca1 = await get("ca1.json");
 const { geo, pos, ph } = unpack(meta, buf);
@@ -283,7 +289,7 @@ function go(to, where = "soma") {
   if (to === "inside") { setPlace(where); aim(); }
   const a = camera.position.clone().sub(controls.target), b = views[to].p.clone().sub(views[to].t), DEPTH = ["brain", "outside", "inside"];
   flight = { to, down: DEPTH.indexOf(to) > DEPTH.indexOf(mode), cell: to === "inside" || mode === "inside", t0: performance.now(), ms: REDUCED ? 1 : to === "brain" || mode === "brain" ? 5600 : 4200, ta: controls.target.clone(), tb: views[to].t.clone(), da: a.length(), db: b.length(), a: a.normalize(), b: b.normalize(), c0: U.uCut.value };
-  controls.enabled = false; $("dive").disabled = $("back").disabled = true; $("labels").classList.add("off"); select(null);
+  controls.enabled = false; $("dive").disabled = $("back").disabled = true; $("labels").classList.add("off"); select(null); $("stages").hidden = true;
 }
 // inside: come close to one organelle, or back to the whole view (id null)
 const CLOSE = { nucleus: 3.6, nucleolus: 1.9, er: 3.2, golgi: 2.5, mitochondria: 1.8, lysosomes: 1.5, microtubules: 3.0, tangle: 2.0, tau: 1.7, motors: 1.6 };
@@ -364,7 +370,7 @@ const anchorOf = (id) => mode === "molecule" ? mol.kinds[kind].anchors[id] : AXA
 const OFF = { mt_tubulin: [-150, 120], mt_tau: [-170, -110], mt_kinesin: [190, 10], mt_cargo: [150, -110], mt_phf: [130, 100], mm_membrane: [-20, 130], mm_app: [-150, -60], mm_bace: [-190, 60], mm_gamma: [200, -40], mm_abeta: [130, -80], mm_fibril: [60, -110], tau: [-190, -50], motors: [170, -150], cortex: [-120, -130], pl_axon: [-210, 40], pl_glia: [190, -60], synapse: [150, 60], other: [90, -120], neighbours: [120, -44], plaque: [-60, -84], hippocampus: [-120, 210], tangle: [-150, 190], ax_tangle: [230, -150], de_tangle: [230, 90], te_synapse: [90, 170], pl_thread: [150, 70], ax_microtubules: [60, -190], ax_mitochondria: [110, 190], ax_myelin: [-90, -130], ax_node: [-90, 190], de_microtubules: [-190, 60], de_mitochondria: [190, -60], te_vesicles: [-260, 40], te_mitochondria: [-230, -150], dendrites: [66, -94], soma: [190, 110], axon: [-10, 92], myelin: [0, -80], terminals: [-40, -74], nucleus: [-8, 92], nucleolus: [70, 175], er: [-190, 70], golgi: [10, 112], mitochondria: [150, -70], lysosomes: [60, 150], microtubules: [70, -110] };
 const OFFT = { mt_tubulin: [-90, 60], mt_tau: [-80, -70], mt_kinesin: [70, 110], mt_cargo: [40, -130], mt_phf: [-70, 70], mm_membrane: [-20, 90], mm_app: [-70, -90], mm_bace: [-60, 110], mm_gamma: [80, 110], mm_abeta: [90, -60], mm_fibril: [40, -90], tau: [-90, -60], motors: [80, -110], cortex: [-60, -110], pl_axon: [-90, -80], pl_glia: [60, 110], synapse: [92, 40], other: [-40, 70], neighbours: [30, 56], plaque: [70, 30], hippocampus: [40, 130], tangle: [30, -112], ax_tangle: [100, -40], de_tangle: [90, 60], te_synapse: [60, -90], pl_thread: [40, -90], ax_microtubules: [-120, -60], ax_mitochondria: [110, 90], ax_myelin: [70, -120], ax_node: [-120, 70], de_microtubules: [-60, 130], de_mitochondria: [60, -130], te_vesicles: [-60, 170], te_mitochondria: [40, -170], dendrites: [24, -138], soma: [100, 104], axon: [-84, 20], myelin: [64, -10], terminals: [-62, -50], nucleus: [-60, 90], nucleolus: [30, 120], er: [-20, -150], golgi: [-70, 90], mitochondria: [50, 70], lysosomes: [-30, -110], microtubules: [80, 90] };
 const box = $("labels"), svgNS = "http://www.w3.org/2000/svg"; let items = [], chosen = null;
-const intro = () => mode === "molecule" ? MOL[kind][+sick] : INTRO[mode]?.[+sick] ?? [PLACES[place].title, MOLOF[place] ? "Choose a part to see it up close, or go on to the molecules." : "Choose a part to see it up close.", place === "plaque" ? NIA : null];
+const intro = () => mode === "molecule" ? MOL[kind][+sick] : mode === "brain" ? brainWords() : INTRO[mode]?.[+sick] ?? [PLACES[place].title, MOLOF[place] ? "Choose a part to see it up close, or go on to the molecules." : "Choose a part to see it up close.", place === "plaque" ? NIA : null];
 function buildLabels() {
   const svg = document.createElementNS(svgNS, "svg"); svg.setAttribute("aria-hidden", "true"); box.replaceChildren(svg);
   showPath(); items = Object.entries(PARTS).filter(([id, p]) => (sick ? !p.well : !p.sick) && p.view === (mode === "molecule" ? `mol_${kind}` : mode !== "inside" ? mode : PLACES[place].parts) && !(mode === "inside" && PLACES[place].hide?.includes(id))).map(([id, p]) => {
@@ -400,7 +406,7 @@ const SEL = { dendrites: 1, soma: 2, axon: 3, myelin: 4, terminals: 5 };
 const glowing = new Map();
 function select(id) {
   chosen = id; const p = id && PARTS[id], [text, src] = p ? words(p, sick) : intro().slice(1);
-  $("name").textContent = p ? p.name : intro()[0]; $("text").textContent = text; $("graph").hidden = !(id === "neighbours" && sick);
+  $("name").textContent = p ? p.name : intro()[0]; $("text").textContent = text; $("graph").hidden = !(id === "neighbours" && sick); $("stages").hidden = !(mode === "brain" && sick);
   $("mol").hidden = mode !== "inside" || !MOLOF[place]; $("mol").textContent = place === "plaque" ? "See where it comes from" : "See the molecules";
   $("dive").textContent = mode === "molecule" ? (place === "plaque" ? "Back to the plaque" : "Back to the cell") : mode === "brain" ? "Go into the brain" : mode === "inside" ? (id ? "Step back" : place === "plaque" ? "Back" : "Back outside") : id ? PLACES[id]?.go ?? "" : "Go inside a neuron"; $("dive").hidden = mode === "outside" && !!id && !PLACES[id]; $("back").hidden = mode !== "outside";
   $("src").href = src?.url ?? "https://geneontology.org/"; $("src").textContent = `Source: ${src?.name ?? "Gene Ontology"}`;
@@ -447,7 +453,7 @@ addEventListener("resize", () => { if (busy) return; flight = null; close = fals
 layout(false); limits(); buildLabels(); select(null);
 function frame(now) {
   if (hook) { hook(); hook = null; acc = n = 0; }
-  const dt = now - last; last = now; U.uTime.value = now / 1000; applyState(now); flow += (Math.min(dt, 100) / 1000) * (1 - 0.94 * ad); // in the disease, transport nearly stops
+  const dt = now - last; last = now; U.uTime.value = now / 1000; applyState(now); moveStage(Math.min(dt, 100)); flow += (Math.min(dt, 100) / 1000) * (1 - 0.94 * ad); // in the disease, transport nearly stops
   fly(now);
   if (mode === "molecule") {
     mol.update(kind, dt / 1000, sick, REDUCED, now / 1000); if (!flight) controls.update(); ao.enabled = tier === 0; bloom.strength = 0.16;

@@ -4,7 +4,9 @@ from https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html).
 BodyParts3D, (c) The Database Center for Life Science, licensed under CC Attribution 4.0 International.
 Changes made here: parts chosen, faces that can never be seen removed, turned, scaled, and an
 "openness" value added to every point (how much of the outside it can see) for shading.
-public/brain.bin has the same layout as neuron.bin; the openness is stored in place of the phase.
+public/brain.bin has the same layout as neuron.bin; the openness is stored in place of the phase, and in place of
+the thickness the moment at which tau reaches the point (see onset below). After the surface come the triangles of
+the hippocampus, then those of three deep regions that are shown through the surface.
 """
 import collections, json, zipfile
 import numpy as np
@@ -32,12 +34,30 @@ def obj(f):
     if np.einsum("ij,ij->i", u[F[:, 0]], np.cross(u[F[:, 1]], u[F[:, 2]])).sum() < 0: F = F[:, ::-1]
     return u, F
 skip = ("ventricle", "capsule", "aqueduct", "habenula", "pineal", "colliculus", "hypothalam")
-Vs, Ts, inner, n = [], [], [], 0
+# tau in the cortex, stage I to VI: Braak et al. 2006, doi 10.1007/s00401-006-0127-z. Regions that paper does not name wait for
+# stage VI, when "most areas of the neocortex" are affected. Cerebellum, brainstem and white matter are left out (stage 0).
+STAGE = {"hippocampus": 2, "parahippocampal gyrus": 3, "fusiform gyrus": 3, "inferior temporal gyrus": 4, "middle temporal gyrus": 4, "insula": 4, "extra gyrus": 5,
+         "superior frontal gyrus": 5, "middle frontal gyrus": 5, "inferior frontal gyrus": 5, "superior parietal lobule": 5, "supramarginal gyrus": 5, "angular gyrus": 5,
+         "occipital lobe": 5, "precentral gyrus": 6, "postcentral gyrus": 6, "cingulate gyrus": 6}
+DEEP = ("parahippocampal gyrus", "fusiform gyrus", "insula")
+bare = lambda f: name[f].replace("left ", "").replace("right ", "")
+Vs, Ts, inner, deep, stage, n = [], [], [], [], [], 0
 for f in sorted(name):
     if any(s in name[f] for s in skip): continue
-    v, t = obj(f); Vs.append(v); Ts.append(t + n); inner.append(np.full(len(t), name[f] in ("left hippocampus", "right hippocampus"))); n += len(v)
-V, T, inner = np.concatenate(Vs), np.concatenate(Ts), np.concatenate(inner)
+    v, t = obj(f); Vs.append(v); Ts.append(t + n); inner.append(np.full(len(t), bare(f) == "hippocampus")); deep.append(np.full(len(t), bare(f) in DEEP)); stage.append(np.full(len(v), STAGE.get(bare(f), 0))); n += len(v)
+V, T, inner, deep, stage = (np.concatenate(a) for a in (Vs, Ts, inner, deep, stage)); part = np.repeat(np.arange(len(Vs)), [len(v) for v in Vs]); parts = [bare(f) for f in sorted(name) if not any(s in name[f] for s in skip)]
 V = V[:, [1, 2, 0]]; lo, hi = V.min(0), V.max(0); V = (V - (lo + hi) / 2) / ((hi - lo)[0] / 2)  # face to the left, half length = 1
+# two regions are one piece in the model and several in the paper; they are divided here by hand
+side = np.abs(V[:, 2])
+for k, p in enumerate(parts):
+    on = part == k
+    if p == "parahippocampal gyrus":  # its front part holds the entorhinal region (II), with the transentorhinal strip on the outer side (I)
+        front = on & (V[:, 0] < .03); fit = np.polyfit(V[front, 0], side[front], 1); stage[front] = 2; stage[front & (side > np.polyval(fit, V[:, 0]) + .012)] = 1
+    if p == "occipital lobe":  # lingual gyrus: inner underside (III); primary visual area: inner face and pole (VI); the rest V
+        stage[on & (side < .10) & (V[:, 1] > -.14) & (V[:, 1] < .10)] = 6; stage[on & (V[:, 0] > .95)] = 6; stage[on & (side < .20) & (V[:, 1] <= -.14) & (V[:, 0] < .85)] = 3
+# within a stage the colour spreads outwards from the entorhinal region; at the whole number the stage is complete
+start = V[(stage == 1) & (V[:, 2] > 0)].mean(0); far = np.linalg.norm(V * [1, 1, 0] + side[:, None] * [0, 0, 1] - start, axis=1); onset = np.full(len(V), 6.35)
+for k in range(1, 7): on = stage == k; onset[on] = k - .85 + .5 * (far[on] - far[on].min()) / np.ptp(far[on])
 fn = np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]]); N = np.zeros_like(V)
 for k in range(3): np.add.at(N, T[:, k], fn)
 N /= np.linalg.norm(N, axis=1, keepdims=True) + 1e-12
@@ -59,11 +79,11 @@ for _ in range(2):
     for x, y in ((0, 1), (1, 2), (2, 0)): np.add.at(s, T[:, x], op[T[:, y]]); np.add.at(q, T[:, x], 1)
     op = s / q
 op = np.clip(op / np.percentile(op[np.unique(T[vis])], 97), 0, 1)
-Ta, Tb = T[vis & outer], T[inner]; use = np.unique(np.concatenate([Ta, Tb])); new = np.zeros(len(V), int); new[use] = np.arange(len(use)); V, N, op, Ta, Tb = V[use], N[use], op[use], new[Ta], new[Tb]
+Ta, Tb, Tc = T[vis & outer], T[inner], T[deep]; use = np.unique(np.concatenate([Ta, Tb, Tc])); new = np.zeros(len(V), int); new[use] = np.arange(len(use)); V, N, op, onset, Ta, Tb, Tc = V[use], N[use], op[use], onset[use], new[Ta], new[Tb], new[Tc]
 scale = float(np.abs(V).max() / 32000); rec = np.zeros(len(V), dtype=[("p", "<i2", 3), ("h", "<i2"), ("n", "i1", 4)])
-rec["p"] = np.round(V / scale); rec["h"] = np.round(op * 32000); rec["n"][:, :3] = np.round(N * 127)
-T = np.concatenate([Ta, Tb])
+rec["p"] = np.round(V / scale); rec["h"] = np.round(op * 32000); rec["n"][:, :3] = np.round(N * 127); rec["n"][:, 3] = np.round(onset * 20)
+T = np.concatenate([Ta, Tb, Tc])
 with open("public/brain.bin", "wb") as f: f.write(rec.tobytes()); f.write(T.astype("<u4").tobytes())
 hip = V[np.unique(Tb)]; left = hip[hip[:, 2] > 0].mean(0)
-json.dump(dict(vertices=len(V), triangles=len(T), scale=scale, phaseScale=1 / 32000, surface=len(Ta), hippocampus=left.round(4).tolist(), min=V.min(0).round(3).tolist(), max=V.max(0).round(3).tolist()), open("public/brain.json", "w"))
+json.dump(dict(vertices=len(V), triangles=len(T), scale=scale, phaseScale=1 / 32000, surface=len(Ta), inner=len(Tb), hippocampus=left.round(4).tolist(), min=V.min(0).round(3).tolist(), max=V.max(0).round(3).tolist()), open("public/brain.json", "w"))
 print("vertices", len(V), "surface triangles", len(Ta), "of", int(outer.sum()), "hippocampus", len(Tb), "box", V.min(0).round(2), V.max(0).round(2), "openness", np.percentile(op, [5, 50, 95]).round(2))

@@ -37,6 +37,7 @@
   <div class="caption" aria-live="polite">
     <h1 id="name">Alzheimer’s disease</h1>
     <p id="text"></p>
+    <div id="stages" class="stages" hidden><label for="stage">Spread of abnormal tau</label><input id="stage" type="range" min="1" max="6" step="1" value="2" /><div class="marks" aria-hidden="true"><span>I</span><span>II</span><span>III</span><span>IV</span><span>V</span><span>VI</span></div></div>
     <figure id="graph" class="graph" hidden><svg viewBox="0 0 320 150" role="img" aria-label="Graph of 40 donated brains. Compared with inhibitory neurons, there are mostly fewer CA1 neurons where the disease is further advanced, with large differences between people."></svg><figcaption>Each dot is one donated brain, 40 in all; each line is the median of a third of them. Calculated from <a href="https://registry.opendata.aws/allen-sea-ad-atlas/" rel="noopener" target="_blank">SEA-AD data, Allen Institute</a> (<a href="https://doi.org/10.64898/2026.07.01.734821" rel="noopener" target="_blank">preprint, 2026</a>).</figcaption></figure>
   </div>
 
@@ -61,6 +62,7 @@
     </ul>
     <h3>What is simplified</h3>
     <ul>
+      <li>The stages of tau follow <a href="https://doi.org/10.1007/s00401-006-0127-z" rel="noopener" target="_blank">Braak et al., 2006</a>, applied to whole regions of the brain model. The entorhinal region, the lingual gyrus and the primary visual area were marked by hand, and regions the study does not name are coloured at stage VI. The stages describe tau in the cortex, not plaques and not symptoms. The brain is drawn smaller in the later stages; by how much is chosen freely.</li>
       <li>In Alzheimer’s disease 12 of the 17 neurons in the background fade (71%), to match the 69% of the study. How many there are, where they stand and which ones fade is chosen freely.</li>
       <li>The two neurons in front and everything inside them are drawn by hand. Cells and plaques are close to their true sizes; small parts inside the cell are drawn larger, so that they can be seen.</li>
       <li>In the molecular views the proteins keep their true sizes relative to each other. Drawn freely: the loose ends of tau, the stalk of kinesin, the vesicle, the lipids, the outer part of the amyloid precursor protein, and the faint proteins in the background.</li>

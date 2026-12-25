@@ -17,6 +17,7 @@ const UAPP = { name: "UniProt, P05067", url: "https://www.uniprot.org/uniprotkb/
 const UTAU = { name: "UniProt, P10636", url: "https://www.uniprot.org/uniprotkb/P10636/entry" };
 const WEST = { name: "West et al., 1994", url: "https://doi.org/10.1016/s0140-6736(94)92338-8" };
 const BENA = { name: "Benavides-Piccione et al., 2020", url: "https://doi.org/10.1093/cercor/bhz122" };
+const BRAAK = { name: "Braak et al., 2006", url: "https://doi.org/10.1007/s00401-006-0127-z" };
 const PDB = { name: "Protein Data Bank", url: "https://www.rcsb.org/" };
 // well: only exists in the healthy state. mol: the molecular view this part leads to.
 export const PARTS = {
@@ -79,6 +80,13 @@ export const MOL = {
   track: [["The transport track", "A microtubule with tau on it, and a kinesin motor that carries cargo. The proteins are drawn from measured structures, at one scale.", PDB], ["The track in Alzheimer’s disease", "Tau lets go of the microtubule and sticks to other tau, forming threads. Transport along the track is harmed.", NIA]],
   membrane: [["Where beta-amyloid comes from", "Two enzymes cut it out of a larger protein in the membrane. Above the membrane is the outside of the cell.", UAPP], ["Where plaques begin", "Beta-amyloid is cut out of a larger protein. In the disease it is cleared too slowly, and copies of it stack into filaments.", MAWU]],
 };
+/** Where abnormal tau is found at each of the six stages of Braak, as [title, text, source]. */
+export const STAGES = [["I", "Abnormal tau is found almost only in the transentorhinal region, a small strip on the inner side of the temporal lobe."],
+  ["II", "It reaches the entorhinal region beside that strip, and the first cells of the hippocampus."],
+  ["III", "It spreads along the underside of the brain, to the fusiform and lingual gyri. The regions reached before are affected more."],
+  ["IV", "It climbs the temporal lobe as far as the middle temporal gyrus, and takes in much of the insula."],
+  ["V", "It fans out over the frontal, parietal and occipital lobes. The primary visual area is still almost free of it."],
+  ["VI", "It reaches most of the cortex, even the primary areas, such as the one for vision."]].map(([n, text]) => [`Tau stage ${n}`, text, BRAAK]);
 export const goLink = (id) => `https://www.ebi.ac.uk/QuickGO/term/${id}`;
 /** What to show for a part in the current state: [text, source]. */
 export const words = (p, sick) => (sick && p.ad) || [p.text, p.src ?? { name: `Gene Ontology, ${p.go}`, url: goLink(p.go) }];
