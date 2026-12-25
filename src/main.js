@@ -14,6 +14,8 @@ import { buildBrain } from "./brain.js";
 import { BG, HAZE, buildNeighbours, buildAround } from "./tissue.js";
 import { buildPlaques, plaqueThreads, somaTangle, branchTangle, crossing } from "./disease.js";
 
+const get = (f) => fetch(`./${f}`).then((r) => { if (!r.ok) throw new Error(f); return f.endsWith("json") ? r.json() : r.arrayBuffer(); });
+const FIRST = Promise.all(["neuron.json", "neuron2.json", "brain.json", "brain.bin"].map(get)); // on its way while the light is set up
 const $ = (id) => document.getElementById(id);
 const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -92,8 +94,7 @@ function membrane(mat, { back = false, part = 0, second = false } = {}) {
 }
 
 // ---------- load the body
-const get = (f) => fetch(`./${f}`).then((r) => { if (!r.ok) throw new Error(f); return f.endsWith("json") ? r.json() : r.arrayBuffer(); });
-const [meta, buf, meta2, buf2, brainMeta, brainBuf, fibrils, nearMeta, nearBuf, molMeta, molBuf] = await Promise.all(["neuron.json", "neuron.bin", "neuron2.json", "neuron2.bin", "brain.json", "brain.bin", "fibrils.json", "neighbours.json", "neighbours.bin", "molecules.json", "molecules.bin"].map(get));
+const [meta, meta2, brainMeta, brainBuf] = await FIRST;
 /** A surface from its packed file: position, one value per point (phase), normal, thickness. */
 function unpack(meta, buf) {
   const n = meta.vertices, i16 = new Int16Array(buf, 0, n * 6), i8 = new Int8Array(buf, 0, n * 12), pos = new Float32Array(n * 3), ph = new Float32Array(n), nor = new Int8Array(n * 4), thick = new Float32Array(n), g = new THREE.BufferGeometry();
@@ -101,19 +102,71 @@ function unpack(meta, buf) {
   g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("aPhase", new THREE.BufferAttribute(ph, 1)); g.setAttribute("normal", new THREE.BufferAttribute(nor, 4, true));
   g.setIndex(new THREE.BufferAttribute(new Uint32Array(buf, n * 12, meta.triangles * 3), 1)); return { geo: g, pos, ph, thick };
 }
+// ---------- the whole brain comes first and can be turned at once; everything inside it is made ready behind it
+const AT = V(...meta2.at), brain = buildBrain(unpack(brainMeta, brainBuf).geo, brainMeta); scene.add(brain.group); // the two neurons lie in its hippocampus
+// ---------- drifting specks, for depth
+{
+  const n = 420, p = new Float32Array(n * 3), s = new Float32Array(n);
+  for (let i = 0; i < n; i++) { p.set([Math.random() * 110 - 32, Math.random() * 60 - 30, Math.random() * 56 - 34], i * 3); s[i] = 0.5 + Math.random() ** 3 * 2.6; }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(p, 3)); g.setAttribute("s", new THREE.BufferAttribute(s, 1));
+  const m = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uTime: U.uTime, uCut: U.uCut, uPx: { value: 1 } },
+    vertexShader: "attribute float s; uniform float uTime,uPx; varying float a; void main(){ vec3 p=position; p.x+=sin(uTime*.07+position.y)*.8; p.y+=sin(uTime*.09+position.x)*.8; vec4 v=modelViewMatrix*vec4(p,1.); gl_Position=projectionMatrix*v; gl_PointSize=uPx*s*64./max(4.,-v.z); a=smoothstep(3.,12.,-v.z); }",
+    fragmentShader: "varying float a; uniform float uCut; void main(){ float d=length(gl_PointCoord-.5); gl_FragColor=vec4(.32,.62,.66, smoothstep(.5,.1,d)*.16*a*(1.-uCut)); }" }));
+  m.userData.noAO = true; scene.add(m); scene.userData.specks = m;
+}
+
+// ---------- post
+class AO extends GTAOPass { overrideVisibility() { super.overrideVisibility(); this.scene.traverse((o) => { if (o.userData.noAO) o.visible = false; }); } }
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
+const pass = new RenderPass(scene, camera); composer.addPass(pass);
+const ao = new AO(scene, camera, 4, 4); ao.updateGtaoMaterial({ radius: 0.32, distanceExponent: 1.4, thickness: 0.6, scale: 1.15, samples: 9 }); ao.updatePdMaterial({ radius: 5, rings: 2, samples: 10 }); ao.blendIntensity = 0.95; ao.enabled = false; composer.addPass(ao);
+const bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.32, 0.55, 0.82); composer.addPass(bloom); composer.addPass(new OutputPass());
+
+// ---------- views
+const SHARP = [1, 1, 0.85, 0.72]; // slow machine: first drop the soft shade, then a little sharpness
+let mode = "brain", tall = false, dpr = 1;
+const views = { brain: { t: V(0, 0, 0), p: V(0, 0, 1), min: 9, max: 80 }, outside: { t: V(0, 0, 0), p: V(0, 0, 1), min: 9, max: 80 }, inside: { t: V(0, 0, 0), p: V(0, 0, 1), min: 2.6, max: 8.2 }, molecule: { t: V(0, 0, 0), p: V(0, 0, 1), min: 30, max: 500 } };
+let tier = 0, built = false, live = false, asked = false;
+function layout(jump) {
+  const w = innerWidth, h = innerHeight; tall = h > w * 1.05;
+  root.rotation.z = tall ? -Math.PI / 2 : 0; root.updateMatrixWorld(true);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+  dpr = Math.min(devicePixelRatio || 1, 2) * SHARP[tier]; renderer.setPixelRatio(dpr); renderer.setSize(w, h, false); composer.setPixelRatio(dpr); composer.setSize(w, h); ao.setSize(Math.round(w * dpr * 0.5), Math.round(h * dpr * 0.5)); // soft shade needs fewer pixels
+  scene.userData.specks.material.uniforms.uPx.value = dpr * h / 800;
+  aim();
+  if (jump) { camera.position.copy(views[mode].p); controls.target.copy(views[mode].t); limits(); controls.update(); }
+}
+let sick = true;
+const INTRO = {
+  brain: [["A healthy brain", "The hippocampus lies deep inside and is needed for forming memories. Go in to see its nerve cells.", FACT], ["Alzheimer’s disease", "The damage appears to begin deep inside, in and around the hippocampus. Go in to see what happens there.", FACT]],
+  outside: [["Inside a healthy brain", "This is the hippocampus. A signal runs along one nerve cell and passes to the next. Choose a part to see what it does.", null], ["Inside the brain", "Plaques gather in the spaces between neurons, tangles form inside them, and connections are lost. Choose a part to see more.", NIA]] };
+/** What depends on how far in the camera is: the brain fades and the cells come out of the haze. */
+function depth() {
+  const far = camera.position.distanceTo(controls.target), near = Math.max(0.05, far > brain.near * 1.6 ? far * 0.02 : 0.05); if (Math.abs(near - camera.near) > camera.near * 0.02) { camera.near = near; camera.updateProjectionMatrix(); } // keeps depth exact at every scale
+  const k = Math.log(far / brain.near) / Math.log(brain.far / brain.near), ss = THREE.MathUtils.smoothstep; // 1 at the whole brain, 0 among the cells
+  brain.U.uFade.value = ss(k, 0.17, 0.5); brain.group.visible = brain.U.uFade.value > 0.002; HAZE.uIn.value = 1 - ss(k, 0.15, 0.7);
+  veil.material.uniforms.uVeil.value = ss(k, 0.2, 0.62); veil.visible = k > 0.2; root.visible = k < 0.62; scene.userData.specks.visible = k < 0.2;
+}
+const breathe = () => new Promise((r) => setTimeout(r, 20)); // lets the brain move between two heavy steps
+function sayBrain() { const [name, text, src] = INTRO.brain[+sick]; $("name").textContent = name; $("text").textContent = text; $("src").href = src.url; $("src").textContent = `Source: ${src.name}`; }
+$("dive").addEventListener("click", () => { if (!live) { asked = true; $("dive").textContent = "One moment…"; } });
+$("state").addEventListener("click", (e) => { const b = e.target.closest("button"); if (live || !b) return; sick = b.dataset.ad === "1"; U.uAD.value = +sick; for (const q of $("state").children) q.setAttribute("aria-pressed", String(q === b)); sayBrain(); });
+addEventListener("resize", () => { if (!live) layout(true); });
+$("dive").textContent = "Go into the brain"; U.uAD.value = 1; sayBrain(); layout(true);
+let shown = 0;
+requestAnimationFrame(function early(now) { if (live) return; U.uTime.value = now / 1000; controls.update(); depth(); composer.render(); if (++shown === 2) { $("loader").classList.add("done"); window.__brain = true; } requestAnimationFrame(early); });
+await breathe();
+const [buf, buf2, fibrils, nearMeta, nearBuf, molMeta, molBuf] = await Promise.all(["neuron.bin", "neuron2.bin", "fibrils.json", "neighbours.json", "neighbours.bin", "molecules.json", "molecules.bin"].map(get));
 const { geo, pos, ph } = unpack(meta, buf);
 const body = new THREE.Mesh(geo, membrane(new THREE.MeshPhysicalMaterial({ color: "#d9634f", roughness: 0.46, clearcoat: 0.45, clearcoatRoughness: 0.35 })));
 const lining = new THREE.Mesh(geo, membrane(new THREE.MeshStandardMaterial({ color: "#8e3340", roughness: 0.62, side: THREE.BackSide }), { back: true }));
 lining.visible = false; body.userData.noAO = lining.userData.noAO = true; root.add(body, lining);
 
 // ---------- the next neuron: only shown. Its dendrites end just short of the first one's terminals
-const AT = V(...meta2.at), n2 = unpack(meta2, buf2), contacts = meta2.contacts.map(([p]) => V(...p));
+const n2 = unpack(meta2, buf2), contacts = meta2.contacts.map(([p]) => V(...p));
 n2.geo.setAttribute("aThick", new THREE.BufferAttribute(n2.thick, 1)); U.uLost.value = [1, 2, 5].map((i) => contacts[i]); // the connections lost in the disease
 const body2 = new THREE.Mesh(n2.geo, membrane(new THREE.MeshPhysicalMaterial({ color: "#c65a86", roughness: 0.46, clearcoat: 0.45, clearcoatRoughness: 0.35 }), { second: true }));
 body2.position.copy(AT); body2.userData.noAO = true; root.add(body2);
-
-// ---------- the whole brain; the two neurons lie in its hippocampus
-const brain = buildBrain(unpack(brainMeta, brainBuf).geo, brainMeta); scene.add(brain.group);
 
 // ---------- the tissue around them: real neurons of the human hippocampus
 const around = buildNeighbours(nearMeta.map((m) => [unpack(m, nearBuf.slice(m.offset, m.offset + m.bytes)).geo, m.min, m.max])); root.add(around);
@@ -137,6 +190,7 @@ for (let k = 0; k < count; k++) {
 }
 root.add(sleeves);
 
+await breathe();
 const inside = buildInside(meta.axon); U.uNuc.value.copy(NUCLEUS.c);
 
 // ---------- the places one can go into. Each: centre c, wall opening (n, cut), contents, and the size to show
@@ -145,6 +199,7 @@ const vert = (i) => V(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]);
 const span = (k) => [first + k * (len + gap), first + k * (len + gap) + len];
 const face = (s, ks) => ({ s, c: curve.getPointAt(s / L), n: facing(curve.getTangentAt(s / L)), sleeves: ks.map(span) });
 const nodeAt = face(first + 2 * (len + gap) - gap / 2, [1, 2]), sleeveAt = face(first + 3 * (len + gap) + len / 2, [3]);
+await breathe();
 const axonIn = buildAxon({ path: curve, L, from: nodeAt.s - 3.2, to: sleeveAt.s + 3.2, faces: [nodeAt, sleeveAt], radius: sleeveR });
 const stem = meta.stems.map((st) => st.map((p) => V(...p))).sort((a, b) => b.at(-1).y - Math.abs(b.at(-1).x) - (a.at(-1).y - Math.abs(a.at(-1).x)))[0];
 const denC = stem[Math.round(stem.length * 0.6)], denT = stem.at(-1).clone().sub(stem[Math.round(stem.length * 0.25)]).normalize(), denN = facing(denT);
@@ -156,7 +211,9 @@ const terR = near.sort((a, b) => a - b)[near.length >> 2]; stalk.normalize();
 const terminalIn = buildTerminal({ c: terC, r: terR, n: V(0, 0, 1), stalk });
 // ---------- plaques between the neurons, tangles inside them, and what crosses the synapse
 const SPOTS = [[21.5, 9.2, -3.2, 4.4], [31, -12.6, -5, 3.4], [5, -12.5, -5, 2.9], [52, 9.5, -8, 3.8], [-12, 9, -9, 2.6], [19, -16, -17, 5.2], [38, 17, -24, 4.8], [68, -7, -22, 5.0], [-22, -9, -26, 4.6], [44, -5, -3.5, 2.4]]; // one unit is 4.5 micrometres: about 20 to 50 across
+await breathe();
 const plaques = buildPlaques(fibrils.amyloid, SPOTS); root.add(plaques.group);
+await breathe();
 const plC = V(...SPOTS[0]), plR = SPOTS[0][3], plaqueIn = plaqueThreads(fibrils.amyloid, plC, plR), beside = buildAround(plC, plR); root.add(beside.group);
 const somaT = somaTangle(fibrils.tau, NUCLEUS.c, NUCLEUS.r), inAxon = (d) => axonIn.at(d), axSpan = sleeveAt.s - nodeAt.s + 6.4;
 const axonT = branchTangle(fibrils.tau, axonIn.path, nodeAt.n, axonIn.r, [[inAxon(nodeAt.s + 0.05), 0.75 / axSpan], [inAxon(sleeveAt.s + 0.05), 0.75 / axSpan]], "ax_tangle", 41);
@@ -175,8 +232,9 @@ const Z = V(0, 0, 1), PLACES = {
 PLACES.synapse = { ...PLACES.terminals, go: "Go to the synapse" };
 const START = "soma"; // where "Go inside" leads when nothing is chosen
 // ---------- the closest view: single proteins, in a place of their own. Which of its two scenes a place leads to:
+await breathe();
 const mol = buildMolecules(unpackMolecules(molMeta, molBuf), molMeta, fibrils, scene.environment), MOLOF = { soma: "track", axon: "track", myelin: "track", dendrites: "track", plaque: "membrane" };
-let kind = "track";
+let kind = "track"; built = true;
 const contents = [...new Set(Object.values(PLACES).map((p) => p.in.group))]; root.add(...contents);
 let place = "soma";
 function setPlace(id) {
@@ -184,37 +242,6 @@ function setPlace(id) {
   if (p.face !== undefined) axonIn.cuts.forEach((m, i) => { m.visible = i === p.face; });
 }
 
-// ---------- drifting specks, for depth
-{
-  const n = 420, p = new Float32Array(n * 3), s = new Float32Array(n);
-  for (let i = 0; i < n; i++) { p.set([Math.random() * 110 - 32, Math.random() * 60 - 30, Math.random() * 56 - 34], i * 3); s[i] = 0.5 + Math.random() ** 3 * 2.6; }
-  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(p, 3)); g.setAttribute("s", new THREE.BufferAttribute(s, 1));
-  const m = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uTime: U.uTime, uCut: U.uCut, uPx: { value: 1 } },
-    vertexShader: "attribute float s; uniform float uTime,uPx; varying float a; void main(){ vec3 p=position; p.x+=sin(uTime*.07+position.y)*.8; p.y+=sin(uTime*.09+position.x)*.8; vec4 v=modelViewMatrix*vec4(p,1.); gl_Position=projectionMatrix*v; gl_PointSize=uPx*s*64./max(4.,-v.z); a=smoothstep(3.,12.,-v.z); }",
-    fragmentShader: "varying float a; uniform float uCut; void main(){ float d=length(gl_PointCoord-.5); gl_FragColor=vec4(.32,.62,.66, smoothstep(.5,.1,d)*.16*a*(1.-uCut)); }" }));
-  m.userData.noAO = true; scene.add(m); scene.userData.specks = m;
-}
-
-// ---------- post
-class AO extends GTAOPass { overrideVisibility() { super.overrideVisibility(); this.scene.traverse((o) => { if (o.userData.noAO) o.visible = false; }); } }
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
-const pass = new RenderPass(scene, camera); composer.addPass(pass);
-const ao = new AO(scene, camera, 4, 4); ao.updateGtaoMaterial({ radius: 0.32, distanceExponent: 1.4, thickness: 0.6, scale: 1.15, samples: 9 }); ao.updatePdMaterial({ radius: 5, rings: 2, samples: 10 }); ao.blendIntensity = 0.95; ao.enabled = false; composer.addPass(ao);
-const bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.32, 0.55, 0.82); composer.addPass(bloom); composer.addPass(new OutputPass());
-
-// ---------- views
-const SHARP = [1, 1, 0.85, 0.72]; // slow machine: first drop the soft shade, then a little sharpness
-let mode = "brain", tall = false, dpr = 1;
-const views = { brain: { t: V(0, 0, 0), p: V(0, 0, 1), min: 9, max: 80 }, outside: { t: V(0, 0, 0), p: V(0, 0, 1), min: 9, max: 80 }, inside: { t: V(0, 0, 0), p: V(0, 0, 1), min: 2.6, max: 8.2 }, molecule: { t: V(0, 0, 0), p: V(0, 0, 1), min: 30, max: 500 } };
-function layout(jump) {
-  const w = innerWidth, h = innerHeight; tall = h > w * 1.05;
-  root.rotation.z = tall ? -Math.PI / 2 : 0; root.updateMatrixWorld(true);
-  camera.aspect = w / h; camera.updateProjectionMatrix();
-  dpr = Math.min(devicePixelRatio || 1, 2) * SHARP[tier]; renderer.setPixelRatio(dpr); renderer.setSize(w, h, false); composer.setPixelRatio(dpr); composer.setSize(w, h); ao.setSize(Math.round(w * dpr * 0.5), Math.round(h * dpr * 0.5)); // soft shade needs fewer pixels
-  scene.userData.specks.material.uniforms.uPx.value = dpr * h / 800;
-  aim();
-  if (jump) { camera.position.copy(views[mode].p); controls.target.copy(views[mode].t); limits(); controls.update(); }
-}
 /** Where the camera stands for the outside view and for the current place. Touches no buffers. */
 function aim() {
   const w = innerWidth;
@@ -225,6 +252,7 @@ function aim() {
   // the brain at one fixed size, its hippocampus where the cells are; only the camera travels
   const S0 = D * 11, B = views.brain, g = brain.group; g.scale.setScalar(S0); g.position.copy(o.t).addScaledVector(brain.hip, -S0); g.updateMatrixWorld();
   const db = S0 * (tall ? Math.max(1.1 / th, 1.5 / tv) : Math.max(1.12 / th, 1.2 / tv)); B.t.copy(g.position); B.t.y -= db * tv * (tall ? 0.2 : -0.045); if (!tall) B.t.x += db * th * 0.1; B.p.copy(B.t).add(V(-0.3, 0.2, 1).normalize().multiplyScalar(db)); B.min = db * 0.5; B.max = db * 1.35; brain.far = db; brain.near = D;
+  if (!built) return;
   const i = views.inside, P = PLACES[place];
   if (place === "soma") {
     const R = Math.max(1.95 / th, (tall ? 2.6 : 2.12) / tv); i.t.set(tall ? 0 : w < 1180 ? 0.95 : 0.5, tall ? -0.55 : -0.12, 0); i.p.copy(i.t).add(V(0.1, 0.1, 1).normalize().multiplyScalar(R + 0.35)); i.max = R * 1.5; i.min = 1.1; i.unit = 1;
@@ -244,8 +272,13 @@ function limits() {
   const po = mode === "molecule" ? 0.85 : inn ? 0.6 : mode === "outside" ? 0.8 : 1.3; controls.minPolarAngle = Math.PI / 2 - po; controls.maxPolarAngle = Math.PI / 2 + po;
 }
 let flight = null;
+// ---------- parts are made ready one after another; asking for one that is not ready puts it first, and goes there as soon as it is
+const warmed = new Set(), JOBOF = { myelin: "axon", synapse: "terminals" }; let waiting = null, hook = null;
+function later(key, fn) { waiting = { key, fn, mode, chosen }; sayWait(); }
+function sayWait() { if (!waiting) return; if (waiting.mode !== mode || waiting.chosen !== chosen) { waiting = null; return; } $(waiting.key === "track" || waiting.key === "membrane" ? "mol" : "dive").textContent = "One moment…"; }
 function go(to, where = "soma") {
   if ((flight && !flight.focus) || to === mode || mode === "molecule" || busy) return;
+  const need = to === "outside" ? "outside" : to === "inside" ? JOBOF[where] ?? where : null; if (need && !warmed.has(need)) return later(need, () => go(to, where));
   if (to === "inside") { setPlace(where); aim(); }
   const a = camera.position.clone().sub(controls.target), b = views[to].p.clone().sub(views[to].t), DEPTH = ["brain", "outside", "inside"];
   flight = { to, down: DEPTH.indexOf(to) > DEPTH.indexOf(mode), cell: to === "inside" || mode === "inside", t0: performance.now(), ms: REDUCED ? 1 : to === "brain" || mode === "brain" ? 5600 : 4200, ta: controls.target.clone(), tb: views[to].t.clone(), da: a.length(), db: b.length(), a: a.normalize(), b: b.normalize(), c0: U.uCut.value };
@@ -279,7 +312,7 @@ let busy = false;
 const wait = (ms) => new Promise((r) => setTimeout(r, REDUCED ? 0 : ms)), hold = (on) => { for (const id of ["dive", "back", "mol"]) $(id).disabled = on; $("labels").classList.toggle("off", on); controls.enabled = !on; };
 const AO_CELL = { radius: 0.32, scale: 1.15 }, AO_MOL = { radius: 5.5, scale: 1.3 };
 async function enterMol(k) {
-  if (busy || flight || mode !== "inside" || !k) return; busy = true; hold(true);
+  if (busy || flight || mode !== "inside" || !k) return; if (!warmed.has(k)) return later(k, () => enterMol(k)); busy = true; hold(true);
   const at = anchorOf(chosen ?? { track: place === "soma" ? "microtubules" : place === "dendrites" ? "de_microtubules" : "ax_microtubules", membrane: "pl_thread" }[k]).clone().applyMatrix4(root.matrixWorld), a = camera.position.clone().sub(controls.target);
   flight = { focus: true, t0: performance.now(), ms: 700, ta: controls.target.clone(), tb: at, da: a.length(), db: a.length() * 0.2, a: a.clone().normalize(), b: a.normalize() }; $("fade").classList.add("on"); await wait(620);
   flight = null; mode = "molecule"; kind = k; pass.scene = ao.scene = mol.scene; ao.updateGtaoMaterial(AO_MOL); mol.show(k); mol.kinds[k].p = sick ? 1 : 0; aim(); limits(); close = false; buildLabels(); select(null);
@@ -330,10 +363,6 @@ const anchorOf = (id) => mode === "molecule" ? mol.kinds[kind].anchors[id] : AXA
 const OFF = { mt_tubulin: [-150, 120], mt_tau: [-170, -110], mt_kinesin: [190, 10], mt_cargo: [150, -110], mt_phf: [130, 100], mm_membrane: [-20, 130], mm_app: [-150, -60], mm_bace: [-190, 60], mm_gamma: [200, -40], mm_abeta: [130, -80], mm_fibril: [60, -110], tau: [-190, -50], motors: [170, -150], cortex: [-120, -130], pl_axon: [-210, 40], pl_glia: [190, -60], synapse: [150, 60], other: [90, -120], plaque: [-60, -84], hippocampus: [-120, 210], tangle: [-150, 190], ax_tangle: [230, -150], de_tangle: [230, 90], te_synapse: [90, 170], pl_thread: [150, 70], ax_microtubules: [60, -190], ax_mitochondria: [110, 190], ax_myelin: [-90, -130], ax_node: [-90, 190], de_microtubules: [-190, 60], de_mitochondria: [190, -60], te_vesicles: [-260, 40], te_mitochondria: [-230, -150], dendrites: [66, -94], soma: [190, 110], axon: [-10, 92], myelin: [0, -80], terminals: [-40, -74], nucleus: [-8, 92], nucleolus: [70, 175], er: [-190, 70], golgi: [10, 112], mitochondria: [150, -70], lysosomes: [60, 150], microtubules: [70, -110] };
 const OFFT = { mt_tubulin: [-90, 60], mt_tau: [-80, -70], mt_kinesin: [70, 110], mt_cargo: [40, -130], mt_phf: [-70, 70], mm_membrane: [-20, 90], mm_app: [-70, -90], mm_bace: [-60, 110], mm_gamma: [80, 110], mm_abeta: [90, -60], mm_fibril: [40, -90], tau: [-90, -60], motors: [80, -110], cortex: [-60, -110], pl_axon: [-90, -80], pl_glia: [60, 110], synapse: [92, 40], other: [-40, 70], plaque: [70, 30], hippocampus: [40, 130], tangle: [30, -112], ax_tangle: [100, -40], de_tangle: [90, 60], te_synapse: [60, -90], pl_thread: [40, -90], ax_microtubules: [-120, -60], ax_mitochondria: [110, 90], ax_myelin: [70, -120], ax_node: [-120, 70], de_microtubules: [-60, 130], de_mitochondria: [60, -130], te_vesicles: [-60, 170], te_mitochondria: [40, -170], dendrites: [24, -138], soma: [100, 104], axon: [-84, 20], myelin: [64, -10], terminals: [-62, -50], nucleus: [-60, 90], nucleolus: [30, 120], er: [-20, -150], golgi: [-70, 90], mitochondria: [50, 70], lysosomes: [-30, -110], microtubules: [80, 90] };
 const box = $("labels"), svgNS = "http://www.w3.org/2000/svg"; let items = [], chosen = null;
-let sick = true;
-const INTRO = {
-  brain: [["A healthy brain", "The hippocampus lies deep inside and is needed for forming memories. Go in to see its nerve cells.", FACT], ["Alzheimer’s disease", "The damage appears to begin deep inside, in and around the hippocampus. Go in to see what happens there.", FACT]],
-  outside: [["Inside a healthy brain", "This is the hippocampus. A signal runs along one nerve cell and passes to the next. Choose a part to see what it does.", null], ["Inside the brain", "Plaques gather in the spaces between neurons, tangles form inside them, and connections are lost. Choose a part to see more.", NIA]] };
 const intro = () => mode === "molecule" ? MOL[kind][+sick] : INTRO[mode]?.[+sick] ?? [PLACES[place].title, MOLOF[place] ? "Choose a part to see it up close, or go on to the molecules." : "Choose a part to see it up close.", place === "plaque" ? NIA : null];
 function buildLabels() {
   const svg = document.createElementNS(svgNS, "svg"); svg.setAttribute("aria-hidden", "true"); box.replaceChildren(svg);
@@ -374,7 +403,7 @@ function select(id) {
   $("mol").hidden = mode !== "inside" || !MOLOF[place]; $("mol").textContent = place === "plaque" ? "See where it comes from" : "See the molecules";
   $("dive").textContent = mode === "molecule" ? (place === "plaque" ? "Back to the plaque" : "Back to the cell") : mode === "brain" ? "Go into the brain" : mode === "inside" ? (id ? "Step back" : place === "plaque" ? "Back" : "Back outside") : id ? PLACES[id]?.go ?? "" : "Go inside a neuron"; $("dive").hidden = mode === "outside" && !!id && !PLACES[id]; $("back").hidden = mode !== "outside";
   $("src").href = src?.url ?? "https://geneontology.org/"; $("src").textContent = `Source: ${src?.name ?? "Gene Ontology"}`;
-  for (const it of items) it.b.setAttribute("aria-pressed", String(it.id === id));
+  sayWait(); for (const it of items) it.b.setAttribute("aria-pressed", String(it.id === id));
   U.uSel.value = SEL[id] ?? 0; brain.U.uGlow.value = id === "hippocampus" ? 1 : 0;
   for (const [m, e] of glowing) { m.emissive.copy(e.c); m.emissiveIntensity = e.i; } glowing.clear();
   const lit = id === "other" ? body2 : id === "plaque" ? plaques.group : null; if (lit) lit.traverse((o) => { if (o.isMesh && !glowing.has(o.material)) { const m = o.material; glowing.set(m, { c: m.emissive.clone(), i: m.emissiveIntensity }); m.emissive.copy(m.color); m.emissiveIntensity = 0.35; } });
@@ -411,10 +440,11 @@ canvas.addEventListener("pointerup", (e) => {
 addEventListener("keydown", (e) => { if (e.key === "Escape") choose(null); });
 
 // ---------- frame loop; resolution drops by itself on slow machines
-let tier = 0, flow = 0, idle = -1e9, last = performance.now(), acc = 0, n = 0, frames = 0;
+let flow = 0, idle = -1e9, last = performance.now(), acc = 0, n = 0, frames = 0;
 addEventListener("resize", () => { if (busy) return; flight = null; close = false; controls.enabled = true; $("dive").disabled = $("back").disabled = false; U.uCut.value = mode === "inside" || mode === "molecule" ? 1 : 0; $("labels").classList.remove("off"); layout(true); buildLabels(); choose(chosen); });
-layout(true); buildLabels(); select(null);
+layout(false); limits(); buildLabels(); select(null);
 function frame(now) {
+  if (hook) { hook(); hook = null; acc = n = 0; }
   const dt = now - last; last = now; U.uTime.value = now / 1000; applyState(now); flow += (Math.min(dt, 100) / 1000) * (1 - 0.94 * ad); // in the disease, transport nearly stops
   fly(now);
   if (mode === "molecule") {
@@ -429,33 +459,42 @@ function frame(now) {
   const u = place === "soma" ? 1 : 0.55; lamp.intensity = 9 * cut * u * u; lamp.position.copy(PLACES[place].c).applyMatrix4(root.matrixWorld).add(tmp.set(-1.2 * u, 1.8 * u, 3.6 * u)); key.intensity = 2.5 - 0.9 * cut; bloom.strength = 0.34 - 0.2 * cut;
   U.uPulse.value = REDUCED || mode === "inside" ? -100 : -15 + ((now * 0.0105) % 92);
   const here = PLACES[place].in; for (const g of contents) g.visible = cut > 0.001 && g === here.group; if (cut > 0.001) here.update(flow, REDUCED);
-  const far = camera.position.distanceTo(controls.target), near = Math.max(0.05, far > brain.near * 1.6 ? far * 0.02 : 0.05); if (Math.abs(near - camera.near) > camera.near * 0.02) { camera.near = near; camera.updateProjectionMatrix(); } // keeps depth exact at every scale
-  const k = Math.log(far / brain.near) / Math.log(brain.far / brain.near), ss = THREE.MathUtils.smoothstep; // 1 at the whole brain, 0 among the cells
-  brain.U.uFade.value = ss(k, 0.17, 0.5); brain.group.visible = brain.U.uFade.value > 0.002; HAZE.uIn.value = 1 - ss(k, 0.15, 0.7);
-  veil.material.uniforms.uVeil.value = ss(k, 0.2, 0.62); veil.visible = k > 0.2; root.visible = k < 0.62; scene.userData.specks.visible = k < 0.2;
-  if (!flight || flight.focus) placeLabels();
+  depth(); if (!flight || flight.focus) placeLabels();
   scaleBar(); composer.render();
   if (dt < 1000 && document.visibilityState === "visible") { acc += dt; n++; }
   if (acc > 900) { if (n >= 2 && acc / n > 34 && tier < 3) { tier++; const p = camera.position.clone(), t = controls.target.clone(); layout(false); camera.position.copy(p); controls.target.copy(t); } acc = n = 0; }
-  if (++frames === 3) { $("loader").classList.add("done"); window.__ready = true; }
+  if (++frames === 3) window.__ready = true;
   requestAnimationFrame(frame);
 }
-// draw both views once while the loading text is still up, so that going in does not stop to wait
-{
-  const g = renderer.getContext(), done = () => g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, new Uint8Array(4)), pause = () => new Promise((r) => setTimeout(r, 0));
-  for (const g of contents) g.visible = false; brain.group.visible = false; HAZE.uIn.value = 1; camera.position.copy(views.outside.p); camera.lookAt(views.outside.t); camera.updateMatrixWorld(); composer.render(); done(); await pause(); brain.group.visible = true; camera.position.copy(views.brain.p); camera.lookAt(views.brain.t); camera.updateMatrixWorld(); composer.render(); done(); await pause(); brain.group.visible = false;
-  for (const id of ["axon", "dendrites", "terminals", "plaque"]) {
-    setPlace(id); aim(); U.uCut.value = 1; lining.visible = true; for (const g of contents) g.visible = g === PLACES[id].in.group;
-    camera.position.copy(views.inside.p); camera.lookAt(views.inside.t); camera.updateMatrixWorld(); composer.render(); done(); await pause();
+// ---------- make every view ready behind the brain: compile its materials without blocking, then draw it once, just before a normal frame
+const JOBS = {
+  outside: { objects: () => [body, body2, around, sleeves, plaques.group, beside.group, veil, scene.userData.specks] }, soma: { objects: () => [lining, inside.group, ...(tier === 0 ? [shade()] : [])] }, track: { mol: true }, plaque: { objects: () => [plaqueIn.group] }, membrane: { mol: true },
+  axon: { objects: () => [axonIn.group] }, dendrites: { objects: () => [dendriteIn.group] }, terminals: { objects: () => [terminalIn.group] } };
+/** The soft shade has materials of its own, and one of them draws every kind of object. */
+function shade() {
+  const g = new THREE.Group(), q = new THREE.PlaneGeometry(1, 1), one = (c) => { const m = new THREE.InstancedMesh(q, ao.normalMaterial, 1); if (c) m.setColorAt(0, new THREE.Color()); return m; };
+  for (const m of [ao.normalMaterial, ao.gtaoMaterial, ao.pdMaterial, ao.copyMaterial, ao.blendMaterial, ao.depthRenderMaterial]) if (m) g.add(new THREE.Mesh(q, m)); g.add(one(false), one(true)); return g;
+}
+function drawOnce(key) {
+  const keep = { p: camera.position.clone(), q: camera.quaternion.clone(), near: camera.near, place, kind, cut: U.uCut.value, haze: HAZE.uIn.value, pass: pass.scene, ao: ao.enabled, root: root.visible, brain: brain.group.visible };
+  const from = (v) => { camera.position.copy(v.p); camera.lookAt(v.t); camera.updateMatrixWorld(); };
+  brain.group.visible = false; root.visible = true; HAZE.uIn.value = 1; ao.enabled = false;
+  if (JOBS[key].mol) { kind = key; pass.scene = ao.scene = mol.scene; mol.show(key); aim(); mol.update(key, 0.016, true, true, 0); camera.near = 2; camera.updateProjectionMatrix(); from(views.molecule); }
+  else if (key === "outside") { for (const g of contents) g.visible = false; lining.visible = false; from(views.outside); }
+  else { setPlace(key); aim(); U.uCut.value = 1; lining.visible = true; for (const g of contents) g.visible = g === PLACES[key].in.group; PLACES[key].in.update(0, true); ao.enabled = key === "soma" && tier === 0; from(views.inside); }
+  composer.render();
+  pass.scene = ao.scene = keep.pass; kind = keep.kind; mol.show(kind); setPlace(keep.place); aim(); U.uCut.value = keep.cut; HAZE.uIn.value = keep.haze; ao.enabled = keep.ao; root.visible = keep.root; brain.group.visible = keep.brain;
+  camera.position.copy(keep.p); camera.quaternion.copy(keep.q); camera.near = keep.near; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+}
+async function prepare() {
+  const queue = Object.keys(JOBS);
+  while (queue.length) {
+    const key = queue.splice(Math.max(0, queue.indexOf(waiting?.key)), 1)[0], job = JOBS[key];
+    renderer.setRenderTarget(composer.renderTarget1); const made = (job.mol ? mol.scene.children.filter((o) => !Object.values(mol.kinds).some((k) => k.group === o && k !== mol.kinds[key])) : job.objects()).map((o) => renderer.compileAsync(o, camera, job.mol ? mol.scene : scene)); renderer.setRenderTarget(null);
+    await Promise.all(made); while (renderer.info.programs.some((q) => !q.isReady())) await breathe(); /* every variant, not only the last one */ await new Promise((r) => { hook = () => { drawOnce(key); r(); }; });
+    warmed.add(key); if (waiting?.key === key) { const w = waiting; waiting = null; select(chosen); if (w.mode === mode && w.chosen === chosen) w.fn(); }
   }
-  for (const g of contents) g.visible = false; setPlace("soma"); aim();
-  U.uCut.value = 1; lining.visible = inside.group.visible = true; inside.update(0, true);
-  camera.position.copy(views.inside.p); camera.lookAt(views.inside.t); camera.updateMatrixWorld(); composer.render(); done(); await pause();
-  ao.enabled = true; composer.render(); done(); await pause();
-  pass.scene = ao.scene = mol.scene;
-  for (const k of ["track", "membrane"]) { kind = k; mol.show(k); aim(); mol.update(k, 0.016, true, true, 0); camera.position.copy(views.molecule.p); camera.lookAt(views.molecule.t); camera.updateMatrixWorld(); composer.render(); done(); await pause(); }
-  kind = "track"; pass.scene = ao.scene = scene;
-  U.uCut.value = 0; layout(true); last = performance.now();
+  window.__warm = true;
 }
 window.__app = { renderer, mol, enterMol, leaveMol, get kind() { return kind; }, get busy() { return busy; }, choose, setState, applyState, brain, plaques, body2, get ad() { return ad; }, PLACES, get place() { return place; }, composer, ao, bloom, scene, inside, body, lining, sleeves, go, select, camera, controls, U, renderer, views, get mode() { return mode; }, get flying() { return !!flight; }, get tier() { return tier; } };
-requestAnimationFrame(frame);
+live = true; last = performance.now(); requestAnimationFrame(frame); prepare(); if (asked) go("outside"); // from here on the page answers to everything
