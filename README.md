@@ -6,7 +6,7 @@ An interactive 3D page that travels through four scales of the human brain and s
 
 [![Moving preview: into the hippocampus, plaques between the neurons, the tau tangle, tau leaving a microtubule, and beta-amyloid at the membrane](docs/tour.webp)](https://codinggrasslab.github.io/alzheimer-3d/tour.mp4)
 
-Select the preview to watch the full tour (58 seconds, no sound).
+Select the preview to watch the full tour (58 seconds, with music).
 
 ![The six main views: whole brain, hippocampal tissue, the cell body in both states, the transport track, and the membrane where beta-amyloid is made](docs/overview.jpg)
 
