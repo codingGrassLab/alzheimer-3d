@@ -20,7 +20,7 @@ export function haze(mat, { lost = false, glow = false } = {}) {
     s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\n${BG} uniform float uNear, uFar, uAD, uTime; varying float vZ; varying vec4 vC; ${lost ? "varying float vLost;" : ""} ${glow ? "varying float vPh;" : ""}`)
       .replace("#include <opaque_fragment>", `{ float vis = exp(-max(0., -uNear - vZ)/uFar);
         ${glow ? "float d = vPh - 130. + mod(uTime*16. + vLost*400., 330.); outgoingLight += exp(-d*d*.02)*vec3(.9,.55,.35)*.5*(1.-uAD*.85);" : ""}
-        ${lost ? "vis *= 1. - uAD*step(vLost, .4)*.93; outgoingLight = mix(outgoingLight, vec3(dot(outgoingLight, vec3(.34)))*vec3(1.,.95,1.02), uAD*.45);" : ""}
+        ${lost ? "vis *= 1. - step(vLost, .72)*smoothstep(vLost, vLost + .28, uAD)*.93; outgoingLight = mix(outgoingLight, vec3(dot(outgoingLight, vec3(.34)))*vec3(1.,.95,1.02), uAD*.45);" : ""}
         outgoingLight = mix(bgAt(vC.xy/vC.w), outgoingLight, vis); }\n#include <opaque_fragment>`);
   };
   mat.customProgramCacheKey = () => `haze${lost}${glow}`; return mat;
@@ -29,7 +29,7 @@ export function haze(mat, { lost = false, glow = false } = {}) {
 /** Real neurons of the human hippocampus, in rows behind the two in front. shapes: [geometry, box min, box max] */
 export function buildNeighbours(shapes) {
   const g = new THREE.Group(), mat = haze(new THREE.MeshLambertMaterial({ color: "#ffffff" }), { lost: true, glow: true }), col = ["#c08aa6", "#a98cc4", "#cf8f8c", "#9a93c9"].map((c) => new THREE.Color(c));
-  // [shape, x, y, depth of its nearest point, turned round, lost first]
+  // [shape, x, y, depth of its nearest point, turned round, when it is lost]. Those up to .72 go, one after another: 12 of the 17 (71 %), after the 69 % of West et al. 1994
   const AT = [[0, 4, 13, -13, 0, 0.9], [2, 44, -9, -14, 1, 0.8], [1, 24, 17, -18, 1, 0.2], [3, -18, -10, -17, 0, 0.7], [1, 64, 10, -22, 0, 0.1], [2, -34, 10, -24, 0, 0.6], [3, 14, -16, -26, 1, 0.3], [0, 52, 22, -32, 1, 0.75],
     [0, -8, 24, -38, 1, 0.15], [1, 34, -22, -40, 0, 0.55], [2, 82, -14, -36, 0, 0.35], [3, -46, -20, -40, 1, 0.95], [2, 18, 30, -54, 0, 0.5], [3, 70, 34, -56, 1, 0.25], [0, -28, 34, -58, 0, 0.65], [1, 0, -30, -60, 1, 0.05], [0, 48, -34, -62, 0, 0.85]];
   shapes.forEach(([geo, lo, hi], k) => {
@@ -37,6 +37,7 @@ export function buildNeighbours(shapes) {
     own.forEach(([, x, y, z, turn, l], i) => { E.set(0, turn ? Math.PI : 0, Math.sin(i * 2.7 + k) * 0.22); M.compose(V(x, y, z - (turn ? -lo[2] : hi[2])), Q.setFromEuler(E), V(1, 1, 1)); m.setMatrixAt(i, M); m.setColorAt(i, col[(i + k) % 4]); lost[i] = l; });
     geo.setAttribute("aLost", new THREE.InstancedBufferAttribute(lost, 1)); m.frustumCulled = false; g.add(m);
   });
+  g.userData.at = V(AT[0][1], AT[0][2], AT[0][3] - shapes[0][2][2]); // the cell body of one that stays, for its label
   g.traverse((o) => { o.userData.part = "neighbours"; o.userData.noAO = true; }); return g;
 }
 

@@ -12,6 +12,7 @@ import { unpackMolecules, buildMolecules } from "./molecules.js";
 import { S as SHARED } from "./shared.js";
 import { buildBrain } from "./brain.js";
 import { BG, HAZE, buildNeighbours, buildAround } from "./tissue.js";
+import { drawCounts } from "./graph.js";
 import { buildPlaques, plaqueThreads, somaTangle, branchTangle, crossing } from "./disease.js";
 
 const get = (f) => fetch(`./${f}`).then((r) => { if (!r.ok) throw new Error(f); return f.endsWith("json") ? r.json() : r.arrayBuffer(); });
@@ -156,7 +157,7 @@ $("dive").textContent = "Go into the brain"; U.uAD.value = 1; sayBrain(); layout
 let shown = 0;
 requestAnimationFrame(function early(now) { if (live) return; U.uTime.value = now / 1000; controls.update(); depth(); composer.render(); if (++shown === 2) { $("loader").classList.add("done"); window.__brain = true; } requestAnimationFrame(early); });
 await breathe();
-const [buf, buf2, fibrils, nearMeta, nearBuf, molMeta, molBuf] = await Promise.all(["neuron.bin", "neuron2.bin", "fibrils.json", "neighbours.json", "neighbours.bin", "molecules.json", "molecules.bin"].map(get));
+const [buf, buf2, fibrils, nearMeta, nearBuf, molMeta, molBuf] = await Promise.all(["neuron.bin", "neuron2.bin", "fibrils.json", "neighbours.json", "neighbours.bin", "molecules.json", "molecules.bin"].map(get)), ca1 = await get("ca1.json");
 const { geo, pos, ph } = unpack(meta, buf);
 const body = new THREE.Mesh(geo, membrane(new THREE.MeshPhysicalMaterial({ color: "#d9634f", roughness: 0.46, clearcoat: 0.45, clearcoatRoughness: 0.35 })));
 const lining = new THREE.Mesh(geo, membrane(new THREE.MeshStandardMaterial({ color: "#8e3340", roughness: 0.62, side: THREE.BackSide }), { back: true }));
@@ -169,7 +170,7 @@ const body2 = new THREE.Mesh(n2.geo, membrane(new THREE.MeshPhysicalMaterial({ c
 body2.position.copy(AT); body2.userData.noAO = true; root.add(body2);
 
 // ---------- the tissue around them: real neurons of the human hippocampus
-const around = buildNeighbours(nearMeta.map((m) => [unpack(m, nearBuf.slice(m.offset, m.offset + m.bytes)).geo, m.min, m.max])); root.add(around);
+const around = buildNeighbours(nearMeta.map((m) => [unpack(m, nearBuf.slice(m.offset, m.offset + m.bytes)).geo, m.min, m.max])); root.add(around); $("graph").querySelector("svg").innerHTML = drawCounts(ca1);
 
 // ---------- myelin: rounded sleeves along the axon, with gaps between them
 const curve = new THREE.CatmullRomCurve3(meta.axon.map((p) => V(...p))), L = curve.getLength(), sleeves = new THREE.Group();
@@ -354,14 +355,14 @@ canvas.addEventListener("wheel", (e) => { // scrolling on past the limit goes in
 // ---------- labels and captions
 const q = (f, o) => curve.getPointAt(f).add(V(...o)), stemUp = stem.at(-1);
 const top = meta.bulbs.map((p) => V(...p)).sort((a, b) => a.y - b.y)[0], hipAt = V(0, 0, 0), ctxAt = V(0, 0, 0);
-const ANCH = { dendrites: stemUp, soma: V(1.15, -1.1, 1.5), axon: curve.getPointAt((first + 2 * (len + gap) - gap / 2) / L), myelin: q((first + 3 * (len + gap) + len / 2) / L, [0, 0.62, 0]), terminals: top, synapse: contacts[0].clone().add(AT), other: AT.clone().add(V(0.6, 1.2, 1.6)), plaque: plC.clone().add(V(0, plR * 0.8, 0)), hippocampus: hipAt, cortex: ctxAt, pl_axon: beside.axonAt, pl_glia: beside.spots[0], tangle: V(-0.12, -1.22, 0.45), de_tangle: dendriteIn.path.getPointAt(0.6), te_synapse: synC.clone().addScaledVector(synDir, 0.08), pl_thread: plaqueIn.tips[0], ...inside.anchors };
+const ANCH = { dendrites: stemUp, soma: V(1.15, -1.1, 1.5), axon: curve.getPointAt((first + 2 * (len + gap) - gap / 2) / L), myelin: q((first + 3 * (len + gap) + len / 2) / L, [0, 0.62, 0]), terminals: top, synapse: contacts[0].clone().add(AT), other: AT.clone().add(V(0.6, 1.2, 1.6)), plaque: plC.clone().add(V(0, plR * 0.8, 0)), neighbours: around.userData.at, hippocampus: hipAt, cortex: ctxAt, pl_axon: beside.axonAt, pl_glia: beside.spots[0], tangle: V(-0.12, -1.22, 0.45), de_tangle: dendriteIn.path.getPointAt(0.6), te_synapse: synC.clone().addScaledVector(synDir, 0.08), pl_thread: plaqueIn.tips[0], ...inside.anchors };
 const S = (f, k) => f.c.clone().addScaledVector(curve.getTangentAt(f.s / L), k), up = (f) => f.n.clone().cross(curve.getTangentAt(f.s / L)).normalize();
 Object.assign(ANCH, { de_microtubules: denC.clone().addScaledVector(denT, -0.45), de_mitochondria: dendriteIn.spots[1], te_vesicles: terminalIn.open[0], te_mitochondria: terminalIn.spots[0] });
 const AXON = { axon: [nodeAt, 0], myelin: [sleeveAt, 2] }, AXA = {};
 for (const [id, [f, m]] of Object.entries(AXON)) AXA[id] = { ax_tangle: S(f, 0.12), ax_microtubules: S(f, -0.12), ax_mitochondria: axonIn.spots[m + 1], ax_myelin: S(f, -0.75).addScaledVector(up(f), 0.48), ax_node: S(f, 0.02).addScaledVector(up(f), -0.27) };
 const anchorOf = (id) => mode === "molecule" ? mol.kinds[kind].anchors[id] : AXA[place]?.[id] ?? ANCH[id];
-const OFF = { mt_tubulin: [-150, 120], mt_tau: [-170, -110], mt_kinesin: [190, 10], mt_cargo: [150, -110], mt_phf: [130, 100], mm_membrane: [-20, 130], mm_app: [-150, -60], mm_bace: [-190, 60], mm_gamma: [200, -40], mm_abeta: [130, -80], mm_fibril: [60, -110], tau: [-190, -50], motors: [170, -150], cortex: [-120, -130], pl_axon: [-210, 40], pl_glia: [190, -60], synapse: [150, 60], other: [90, -120], plaque: [-60, -84], hippocampus: [-120, 210], tangle: [-150, 190], ax_tangle: [230, -150], de_tangle: [230, 90], te_synapse: [90, 170], pl_thread: [150, 70], ax_microtubules: [60, -190], ax_mitochondria: [110, 190], ax_myelin: [-90, -130], ax_node: [-90, 190], de_microtubules: [-190, 60], de_mitochondria: [190, -60], te_vesicles: [-260, 40], te_mitochondria: [-230, -150], dendrites: [66, -94], soma: [190, 110], axon: [-10, 92], myelin: [0, -80], terminals: [-40, -74], nucleus: [-8, 92], nucleolus: [70, 175], er: [-190, 70], golgi: [10, 112], mitochondria: [150, -70], lysosomes: [60, 150], microtubules: [70, -110] };
-const OFFT = { mt_tubulin: [-90, 60], mt_tau: [-80, -70], mt_kinesin: [70, 110], mt_cargo: [40, -130], mt_phf: [-70, 70], mm_membrane: [-20, 90], mm_app: [-70, -90], mm_bace: [-60, 110], mm_gamma: [80, 110], mm_abeta: [90, -60], mm_fibril: [40, -90], tau: [-90, -60], motors: [80, -110], cortex: [-60, -110], pl_axon: [-90, -80], pl_glia: [60, 110], synapse: [92, 40], other: [-40, 70], plaque: [70, 30], hippocampus: [40, 130], tangle: [30, -112], ax_tangle: [100, -40], de_tangle: [90, 60], te_synapse: [60, -90], pl_thread: [40, -90], ax_microtubules: [-120, -60], ax_mitochondria: [110, 90], ax_myelin: [70, -120], ax_node: [-120, 70], de_microtubules: [-60, 130], de_mitochondria: [60, -130], te_vesicles: [-60, 170], te_mitochondria: [40, -170], dendrites: [24, -138], soma: [100, 104], axon: [-84, 20], myelin: [64, -10], terminals: [-62, -50], nucleus: [-60, 90], nucleolus: [30, 120], er: [-20, -150], golgi: [-70, 90], mitochondria: [50, 70], lysosomes: [-30, -110], microtubules: [80, 90] };
+const OFF = { mt_tubulin: [-150, 120], mt_tau: [-170, -110], mt_kinesin: [190, 10], mt_cargo: [150, -110], mt_phf: [130, 100], mm_membrane: [-20, 130], mm_app: [-150, -60], mm_bace: [-190, 60], mm_gamma: [200, -40], mm_abeta: [130, -80], mm_fibril: [60, -110], tau: [-190, -50], motors: [170, -150], cortex: [-120, -130], pl_axon: [-210, 40], pl_glia: [190, -60], synapse: [150, 60], other: [90, -120], neighbours: [120, -44], plaque: [-60, -84], hippocampus: [-120, 210], tangle: [-150, 190], ax_tangle: [230, -150], de_tangle: [230, 90], te_synapse: [90, 170], pl_thread: [150, 70], ax_microtubules: [60, -190], ax_mitochondria: [110, 190], ax_myelin: [-90, -130], ax_node: [-90, 190], de_microtubules: [-190, 60], de_mitochondria: [190, -60], te_vesicles: [-260, 40], te_mitochondria: [-230, -150], dendrites: [66, -94], soma: [190, 110], axon: [-10, 92], myelin: [0, -80], terminals: [-40, -74], nucleus: [-8, 92], nucleolus: [70, 175], er: [-190, 70], golgi: [10, 112], mitochondria: [150, -70], lysosomes: [60, 150], microtubules: [70, -110] };
+const OFFT = { mt_tubulin: [-90, 60], mt_tau: [-80, -70], mt_kinesin: [70, 110], mt_cargo: [40, -130], mt_phf: [-70, 70], mm_membrane: [-20, 90], mm_app: [-70, -90], mm_bace: [-60, 110], mm_gamma: [80, 110], mm_abeta: [90, -60], mm_fibril: [40, -90], tau: [-90, -60], motors: [80, -110], cortex: [-60, -110], pl_axon: [-90, -80], pl_glia: [60, 110], synapse: [92, 40], other: [-40, 70], neighbours: [30, 56], plaque: [70, 30], hippocampus: [40, 130], tangle: [30, -112], ax_tangle: [100, -40], de_tangle: [90, 60], te_synapse: [60, -90], pl_thread: [40, -90], ax_microtubules: [-120, -60], ax_mitochondria: [110, 90], ax_myelin: [70, -120], ax_node: [-120, 70], de_microtubules: [-60, 130], de_mitochondria: [60, -130], te_vesicles: [-60, 170], te_mitochondria: [40, -170], dendrites: [24, -138], soma: [100, 104], axon: [-84, 20], myelin: [64, -10], terminals: [-62, -50], nucleus: [-60, 90], nucleolus: [30, 120], er: [-20, -150], golgi: [-70, 90], mitochondria: [50, 70], lysosomes: [-30, -110], microtubules: [80, 90] };
 const box = $("labels"), svgNS = "http://www.w3.org/2000/svg"; let items = [], chosen = null;
 const intro = () => mode === "molecule" ? MOL[kind][+sick] : INTRO[mode]?.[+sick] ?? [PLACES[place].title, MOLOF[place] ? "Choose a part to see it up close, or go on to the molecules." : "Choose a part to see it up close.", place === "plaque" ? NIA : null];
 function buildLabels() {
@@ -376,12 +377,12 @@ const tmp = V(0, 0, 0);
 function placeLabels() {
   if (mode === "brain") { hipAt.copy(root.worldToLocal(brain.group.localToWorld(tmp.copy(brain.hip)))); ctxAt.copy(root.worldToLocal(brain.group.localToWorld(tmp.copy(brain.cortex)))); }
   const MW = mode === "molecule" ? mol.kinds[kind].group.matrixWorld : root.matrixWorld;
-  const W = innerWidth, H = innerHeight, roof = (tall ? ($("scale").hidden ? $("path") : $("scale")).getBoundingClientRect().bottom - 6 : $("state").getBoundingClientRect().bottom) + 16, k = Math.min(1, Math.min(W, H * 1.6) / 1150), floor = tall ? H - 300 : H - (W <= 1180 ? 112 : 70), cap = $("name").getBoundingClientRect();
-  const placed = items.map((it) => {
+  const W = innerWidth, H = innerHeight, roof = (tall ? ($("scale").hidden ? $("path") : $("scale")).getBoundingClientRect().bottom - 6 : $("state").getBoundingClientRect().bottom) + 16, k = Math.min(1, Math.min(W, H * 1.6) / 1150), cap = $("name").getBoundingClientRect(), floor = tall ? Math.min(H - 300, cap.top - 22) : H - (W <= 1180 ? 112 : 70);
+  const graphOn = !$("graph").hidden, crowded = graphOn && floor - roof < 160, placed = items.map((it) => {
     tmp.copy(anchorOf(it.id)).applyMatrix4(MW).project(camera); const x = (tmp.x * 0.5 + 0.5) * W, y = (0.5 - tmp.y * 0.5) * H, o = (tall ? OFFT : OFF)[it.id], f = tall ? 1 : Math.max(0.6, k);
     let cx = x + o[0] * f, cy = y + o[1] * f; cx = Math.min(W - it.w / 2 - 8, Math.max(it.w / 2 + 8, cx)); cy = Math.min(floor, Math.max(roof, cy));
     if (!tall && cy > cap.top - 24 && cx + it.w / 2 > cap.left - 12) cx = cap.left - 12 - it.w / 2; // stay clear of the text
-    const show = !(close && it.id === chosen) && x > 0 && x < W && y > 0 && y < (tall ? H - 250 : H); // name only what is in the picture
+    const show = !(close && it.id === chosen) && !(crowded && it.id !== chosen) && x > 0 && x < W && y > 0 && y < (tall ? (graphOn ? cap.top : H - 250) : H); // name only what is in the picture
     for (const el of [it.b, it.line, it.dot]) el.style.visibility = show ? "" : "hidden";
     return { it, x, y, cx, cy, show };
   }).filter((p) => p.show);
@@ -399,14 +400,14 @@ const SEL = { dendrites: 1, soma: 2, axon: 3, myelin: 4, terminals: 5 };
 const glowing = new Map();
 function select(id) {
   chosen = id; const p = id && PARTS[id], [text, src] = p ? words(p, sick) : intro().slice(1);
-  $("name").textContent = p ? p.name : intro()[0]; $("text").textContent = text;
+  $("name").textContent = p ? p.name : intro()[0]; $("text").textContent = text; $("graph").hidden = !(id === "neighbours" && sick);
   $("mol").hidden = mode !== "inside" || !MOLOF[place]; $("mol").textContent = place === "plaque" ? "See where it comes from" : "See the molecules";
   $("dive").textContent = mode === "molecule" ? (place === "plaque" ? "Back to the plaque" : "Back to the cell") : mode === "brain" ? "Go into the brain" : mode === "inside" ? (id ? "Step back" : place === "plaque" ? "Back" : "Back outside") : id ? PLACES[id]?.go ?? "" : "Go inside a neuron"; $("dive").hidden = mode === "outside" && !!id && !PLACES[id]; $("back").hidden = mode !== "outside";
   $("src").href = src?.url ?? "https://geneontology.org/"; $("src").textContent = `Source: ${src?.name ?? "Gene Ontology"}`;
   sayWait(); for (const it of items) it.b.setAttribute("aria-pressed", String(it.id === id));
   U.uSel.value = SEL[id] ?? 0; brain.U.uGlow.value = id === "hippocampus" ? 1 : 0;
   for (const [m, e] of glowing) { m.emissive.copy(e.c); m.emissiveIntensity = e.i; } glowing.clear();
-  const lit = id === "other" ? body2 : id === "plaque" ? plaques.group : null; if (lit) lit.traverse((o) => { if (o.isMesh && !glowing.has(o.material)) { const m = o.material; glowing.set(m, { c: m.emissive.clone(), i: m.emissiveIntensity }); m.emissive.copy(m.color); m.emissiveIntensity = 0.35; } });
+  const lit = id === "other" ? body2 : id === "plaque" ? plaques.group : id === "neighbours" ? around : null; if (lit) lit.traverse((o) => { if (o.isMesh && !glowing.has(o.material)) { const m = o.material; glowing.set(m, { c: m.emissive.clone(), i: m.emissiveIntensity }); m.emissive.copy(m.color); m.emissiveIntensity = lit === around ? 0.1 : 0.35; } });
   if (p && mode === "molecule") mol.kinds[kind].group.traverse((o) => { if (o.isMesh && o.userData.part === id && !glowing.has(o.material)) { const m = o.material; if (!m.emissive) return; glowing.set(m, { c: m.emissive.clone(), i: m.emissiveIntensity }); m.emissive.copy(m.color); m.emissiveIntensity = 0.3; } });
   if (p && mode === "inside") for (const g of [PLACES[place].in.group, beside.group]) g.traverse((o) => { if (o.isMesh && o.userData.part === id && !glowing.has(o.material)) { const m = o.material; glowing.set(m, { c: m.emissive.clone(), i: m.emissiveIntensity }); m.emissive.copy(m.color); m.emissiveIntensity = m.vertexColors ? 0.12 : 0.62; } });
 }
@@ -432,7 +433,8 @@ canvas.addEventListener("pointerup", (e) => {
   if (mode === "molecule") { const h = ray.intersectObject(mol.kinds[kind].group, true).find((x) => x.object.userData.part && x.object.visible); return select(h && h.object.userData.part !== chosen ? h.object.userData.part : null); }
   if (mode === "brain") { tmp.copy(brain.hip); brain.group.localToWorld(tmp).project(camera); return select(Math.hypot((tmp.x - mouse.x) * camera.aspect, tmp.y - mouse.y) < 0.16 ? "hippocampus" : null); }
   if (mode === "inside") { const h = ray.intersectObjects(place === "plaque" ? [PLACES[place].in.group, beside.group] : [PLACES[place].in.group], true).find((x) => x.object.userData.part && x.object.visible); return choose(h ? h.object.userData.part : null); }
-  const h = ray.intersectObjects([body, body2, ...sleeves.children, ...plaques.all.filter((q) => q.visible).flatMap((q) => q.children)], false)[0]; if (!h) return select(null);
+  const h = ray.intersectObjects([body, body2, ...sleeves.children, ...plaques.all.filter((q) => q.visible).flatMap((q) => q.children), ...around.children], false).find((x) => x.instanceId === undefined || !sick || x.object.geometry.attributes.aLost.getX(x.instanceId) > 0.72); if (!h) return select(null);
+  if (h.object.userData.part === "neighbours") return select("neighbours");
   if (h.object === body2) return select("other"); if (h.object.userData.part === "plaque") return select("plaque");
   if (h.object !== body) return select("myelin");
   const p = root.worldToLocal(h.point.clone()), f = ph[h.face.a]; select(p.length() < 2.45 ? "soma" : f <= 0 ? "dendrites" : f > 27.6 ? "terminals" : "axon");

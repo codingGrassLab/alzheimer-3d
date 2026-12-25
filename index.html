@@ -37,6 +37,7 @@
   <div class="caption" aria-live="polite">
     <h1 id="name">Alzheimer’s disease</h1>
     <p id="text"></p>
+    <figure id="graph" class="graph" hidden><svg viewBox="0 0 320 150" role="img" aria-label="Graph of 40 donated brains. Compared with inhibitory neurons, there are mostly fewer CA1 neurons where the disease is further advanced, with large differences between people."></svg><figcaption>Each dot is one donated brain, 40 in all; each line is the median of a third of them. Calculated from <a href="https://registry.opendata.aws/allen-sea-ad-atlas/" rel="noopener" target="_blank">SEA-AD data, Allen Institute</a> (<a href="https://doi.org/10.64898/2026.07.01.734821" rel="noopener" target="_blank">preprint, 2026</a>).</figcaption></figure>
   </div>
 
   <div class="go"><button id="dive" class="dive" type="button">Go into the brain</button><button id="mol" class="back mol" type="button" hidden>See the molecules</button><button id="back" class="back" type="button" hidden>Whole brain</button></div>
@@ -53,8 +54,14 @@
       <li>Neurons in the background: four human CA1 pyramidal cells from <a href="https://neuromorpho.org/" rel="noopener" target="_blank">NeuroMorpho.Org</a> (<a href="https://doi.org/10.1093/cercor/bhz122" rel="noopener" target="_blank">Benavides-Piccione et al., 2020</a>), CC BY 4.0. Simplified, and used more than once.</li>
       <li>Proteins, from the <a href="https://www.rcsb.org/" rel="noopener" target="_blank">Protein Data Bank</a>: microtubule <a href="https://doi.org/10.1073/pnas.1802637115" rel="noopener" target="_blank">6DPV</a>, kinesin <a href="https://doi.org/10.7554/eLife.04686" rel="noopener" target="_blank">3J8Y</a>, tau on the microtubule <a href="https://doi.org/10.1126/science.aat1780" rel="noopener" target="_blank">6CVN</a>, tau filament <a href="https://doi.org/10.1038/nature23002" rel="noopener" target="_blank">5O3L</a>, beta-amyloid filament <a href="https://doi.org/10.1126/science.abm7285" rel="noopener" target="_blank">7Q4B</a>, gamma-secretase <a href="https://doi.org/10.1126/science.aaw0930" rel="noopener" target="_blank">6IYC</a>, beta-secretase <a href="https://doi.org/10.1016/j.jmb.2004.08.018" rel="noopener" target="_blank">1W50</a>.</li>
     </ul>
+    <h3>Measured numbers</h3>
+    <ul>
+      <li>Loss of neurons in the hippocampus: <a href="https://doi.org/10.1016/s0140-6736(94)92338-8" rel="noopener" target="_blank">West et al., 1994</a>, from 7 people with Alzheimer’s disease and 45 with normal ageing.</li>
+      <li>Graph of 40 donated brains: <a href="https://registry.opendata.aws/allen-sea-ad-atlas/" rel="noopener" target="_blank">Seattle Alzheimer’s Disease Brain Cell Atlas</a>, Allen Institute (<a href="https://doi.org/10.64898/2026.07.01.734821" rel="noopener" target="_blank">Travaglini et al., 2026</a>, a preprint that has not been peer reviewed). The ratio was calculated for this page from the released cell counts, because a sample holds only part of the tissue. Spearman correlation −0.49, p = 0.001. For non-commercial use.</li>
+    </ul>
     <h3>What is simplified</h3>
     <ul>
+      <li>In Alzheimer’s disease 12 of the 17 neurons in the background fade (71%), to match the 69% of the study. How many there are, where they stand and which ones fade is chosen freely.</li>
       <li>The two neurons in front and everything inside them are drawn by hand. Cells and plaques are close to their true sizes; small parts inside the cell are drawn larger, so that they can be seen.</li>
       <li>In the molecular views the proteins keep their true sizes relative to each other. Drawn freely: the loose ends of tau, the stalk of kinesin, the vesicle, the lipids, the outer part of the amyloid precursor protein, and the faint proteins in the background.</li>
       <li>The microtubule has 13 rows of tubulin, as in most cells. The structure it is built from has 14, so its measured spacing was kept and the ring closed with 13.</li>

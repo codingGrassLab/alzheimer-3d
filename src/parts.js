@@ -15,6 +15,8 @@ const ITTNER = { name: "Ittner et al., 2009", url: "https://doi.org/10.1074/jbc.
 const MAWU = { name: "Mawuenyega et al., 2010", url: "https://doi.org/10.1126/science.1197623" };
 const UAPP = { name: "UniProt, P05067", url: "https://www.uniprot.org/uniprotkb/P05067/entry" };
 const UTAU = { name: "UniProt, P10636", url: "https://www.uniprot.org/uniprotkb/P10636/entry" };
+const WEST = { name: "West et al., 1994", url: "https://doi.org/10.1016/s0140-6736(94)92338-8" };
+const BENA = { name: "Benavides-Piccione et al., 2020", url: "https://doi.org/10.1093/cercor/bhz122" };
 const PDB = { name: "Protein Data Bank", url: "https://www.rcsb.org/" };
 // well: only exists in the healthy state. mol: the molecular view this part leads to.
 export const PARTS = {
@@ -25,6 +27,7 @@ export const PARTS = {
   terminals: { view: "outside", name: "Axon terminals", text: "The swollen ends of the axon. They release neurotransmitters.", go: "GO:0043679", ad: ["Tangles block the neuron’s transport, and that harms the way its terminals pass signals on.", NIA] },
   synapse: { view: "outside", name: "Synapse", text: "The tiny gap where a signal passes on. Neurotransmitters cross it to reach the next neuron.", go: "GO:0045202", ad: ["Losing synapses early is one of the main signs of the decline in thinking and memory.", NIA] },
   other: { view: "outside", name: "The next neuron", text: "Its dendrites receive the signal that the first neuron sends.", go: "GO:0030425", ad: ["Neurons lose their connections to each other. Here, three of the six are gone.", NIA] },
+  neighbours: { view: "outside", name: "Nearby neurons", text: "Pyramidal neurons of CA1, a part of the hippocampus. Their shapes were traced from real human neurons.", src: BENA, ad: ["One study counted about 14.1 million neurons in CA1 in normal ageing and 4.4 million in Alzheimer’s disease, 69% fewer. Here, 12 of the 17 fade away.", WEST] },
   plaque: { view: "outside", sick: true, name: "Amyloid plaque", ad: ["Pieces of the protein beta-amyloid clump together between neurons and disturb how cells work.", NIA] },
   hippocampus: { view: "brain", name: "Hippocampus", text: "A part of the brain needed for forming memories. It lies deep in each side of the brain.", src: FACT, ad: ["The damage appears to begin here and in the nearby entorhinal cortex, which are needed for memory.", FACT] },
   cortex: { view: "brain", name: "Cerebral cortex", text: "The folded outer layer. Most of the brain’s information processing takes place here.", src: NINDS, ad: ["Damage reaches here later, in areas for language, reasoning and social behaviour. The brain shrinks.", NIA] },
