@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Alzheimer’s Disease in 3D: From Brain to Protein</title>
+  <meta name="description" content="Go into the human brain in 3D, from the whole organ down to single proteins, and see what Alzheimer’s disease changes at every scale." />
+  <meta name="theme-color" content="#0a1b21" />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Latin:wght@400;500;600&display=swap" />
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <canvas id="gl" tabindex="0" aria-label="A 3D human brain, and the neurons inside it. Drag to turn it, scroll or pinch to zoom."></canvas>
+  <div id="labels" class="labels" role="group" aria-label="Parts of the cell"></div>
+
+  <nav id="path" class="path" aria-label="How deep you are"></nav>
+  <div id="scale" class="scale" hidden><i></i><span></span></div>
+
+  <div id="state" class="state" role="group" aria-label="State of the cells">
+    <button type="button" data-ad="0" aria-pressed="false">Healthy</button><button type="button" data-ad="1" aria-pressed="true">Alzheimer’s</button>
+  </div>
+
+  <div class="caption" aria-live="polite">
+    <h1 id="name">Alzheimer’s disease</h1>
+    <p id="text"></p>
+  </div>
+
+  <div class="go"><button id="dive" class="dive" type="button">Go into the brain</button><button id="mol" class="back mol" type="button" hidden>See the molecules</button><button id="back" class="back" type="button" hidden>Whole brain</button></div>
+
+  <p class="foot"><span id="note">An illustration.</span> <a id="src" href="https://geneontology.org/" rel="noopener" target="_blank">Source: Gene Ontology</a> · <button id="credits" type="button">About and sources</button></p>
+
+  <dialog id="about" class="about" aria-labelledby="about-h">
+    <form method="dialog"><button class="x" aria-label="Close">Close</button></form>
+    <h2 id="about-h">About this page</h2>
+    <p>A journey through four scales of the human brain, from the whole organ to single proteins, in a healthy state and in Alzheimer’s disease. Every sentence on the page follows the source that is linked beside it. This is an illustration for learning, not medical advice.</p>
+    <h3>Measured shapes</h3>
+    <ul>
+      <li>Brain: <a href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html" rel="noopener" target="_blank">BodyParts3D</a>, © The Database Center for Life Science, licensed under CC Attribution 4.0 International. Parts were selected and simplified.</li>
+      <li>Neurons in the background: four human CA1 pyramidal cells from <a href="https://neuromorpho.org/" rel="noopener" target="_blank">NeuroMorpho.Org</a> (<a href="https://doi.org/10.1093/cercor/bhz122" rel="noopener" target="_blank">Benavides-Piccione et al., 2020</a>), CC BY 4.0. Simplified, and used more than once.</li>
+      <li>Proteins, from the <a href="https://www.rcsb.org/" rel="noopener" target="_blank">Protein Data Bank</a>: microtubule <a href="https://doi.org/10.1073/pnas.1802637115" rel="noopener" target="_blank">6DPV</a>, kinesin <a href="https://doi.org/10.7554/eLife.04686" rel="noopener" target="_blank">3J8Y</a>, tau on the microtubule <a href="https://doi.org/10.1126/science.aat1780" rel="noopener" target="_blank">6CVN</a>, tau filament <a href="https://doi.org/10.1038/nature23002" rel="noopener" target="_blank">5O3L</a>, beta-amyloid filament <a href="https://doi.org/10.1126/science.abm7285" rel="noopener" target="_blank">7Q4B</a>, gamma-secretase <a href="https://doi.org/10.1126/science.aaw0930" rel="noopener" target="_blank">6IYC</a>, beta-secretase <a href="https://doi.org/10.1016/j.jmb.2004.08.018" rel="noopener" target="_blank">1W50</a>.</li>
+    </ul>
+    <h3>What is simplified</h3>
+    <ul>
+      <li>The two neurons in front and everything inside them are drawn by hand. Cells and plaques are close to their true sizes; small parts inside the cell are drawn larger, so that they can be seen.</li>
+      <li>In the molecular views the proteins keep their true sizes relative to each other. Drawn freely: the loose ends of tau, the stalk of kinesin, the vesicle, the lipids, the outer part of the amyloid precursor protein, and the faint proteins in the background.</li>
+      <li>The microtubule has 13 rows of tubulin, as in most cells. The structure it is built from has 14, so its measured spacing was kept and the ring closed with 13.</li>
+      <li>Movement is slowed down greatly, and the colours are chosen freely.</li>
+    </ul>
+    <h3>Words</h3>
+    <p>Definitions from the <a href="https://geneontology.org/" rel="noopener" target="_blank">Gene Ontology</a> and <a href="https://www.uniprot.org/" rel="noopener" target="_blank">UniProt</a>; the disease from the <a href="https://www.nia.nih.gov/health/alzheimers-causes-and-risk-factors/what-happens-brain-alzheimers-disease" rel="noopener" target="_blank">US National Institute on Aging</a> and the studies linked with each sentence.</p>
+  </dialog>
+  <div id="fade" class="fade" aria-hidden="true"></div>
+  <div id="loader" class="loader" role="status">Loading the brain…</div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
