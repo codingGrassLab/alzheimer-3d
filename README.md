@@ -79,4 +79,4 @@ Claude was used for coding assistance.
 
 ## Licence
 
-Code: MIT (see `LICENSE`). The data in `public/` keep the terms listed under Data; `public/ca1.json` is for non-commercial use only.
+Code: MIT (see `LICENSE`).
